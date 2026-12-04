@@ -1,0 +1,63 @@
+name: Build ytm-rs iOS IPA
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-ios:
+    runs-on: macos-latest
+    steps:
+      - name: Checkout mertyildiz41/ytm-rs (feat/mobile)
+        uses: actions/checkout@v4
+        with:
+          repository: mertyildiz41/ytm-rs
+          ref: feat/mobile
+          path: ytm-rs
+
+      - name: Setup Rust (stable + aarch64-apple-ios)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-ios
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: ytm-rs -> target
+
+      - name: Build iOS Device IPA
+        working-directory: ytm-rs
+        env:
+          IOS_TARGETS: device
+        run: |
+          xcodebuild -version
+          xcrun --sdk iphoneos --show-sdk-path
+          sh ios/build.sh
+          ls -lh target/ios/
+          unzip -l target/ios/ytm-rs_*_ios.ipa
+
+      - name: Upload IPA Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ytm-rs-ios-ipa
+          path: ytm-rs/target/ios/ytm-rs_*_ios.ipa
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          IPA_FILE=$(ls ytm-rs/target/ios/ytm-rs_*_ios.ipa | head -n 1)
+          TAG="v0.4.0-ios-test"
+          if gh release view "$TAG" --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$IPA_FILE" --clobber --repo "${{ github.repository }}"
+          else
+            gh release create "$TAG" "$IPA_FILE" \
+              --repo "${{ github.repository }}" \
+              --title "ytm-rs 0.4.0 iOS Test Build (Unofficial)" \
+              --notes "Unsigned iOS IPA built from mertyildiz41/ytm-rs@feat/mobile (PR #517) for personal testing via Sideloadly / AltStore."
+          fi
